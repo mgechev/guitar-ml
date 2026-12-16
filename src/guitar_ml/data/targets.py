@@ -50,6 +50,34 @@ def notes_to_tab_frames(
     return grid
 
 
+def notes_to_onset_frames(
+    notes: Sequence[NoteEvent],
+    num_frames: int,
+    frame_rate_hz: float,
+    soft_neighbor_weight: float = 0.5,
+) -> np.ndarray:
+    """Rasterize pick/pluck note onsets onto a (T, 6) float32 target matrix in [0, 1].
+
+    Marks ``1.0`` at the exact onset frame and ``soft_neighbor_weight`` at the
+    immediately following frame to tolerate sub-frame (~10-20 ms) annotation jitter.
+    """
+    onsets = np.zeros((num_frames, NUM_STRINGS), dtype=np.float32)
+    if num_frames <= 0:
+        return onsets
+
+    for note in notes:
+        idx = int(round(note.onset_sec * frame_rate_hz))
+        if not 0 <= idx < num_frames:
+            continue
+        onsets[idx, note.string_index] = 1.0
+        if idx + 1 < num_frames and soft_neighbor_weight > 0.0:
+            onsets[idx + 1, note.string_index] = max(
+                float(onsets[idx + 1, note.string_index]), soft_neighbor_weight
+            )
+
+    return onsets
+
+
 def tab_frame_to_midi_set(frame_frets: np.ndarray) -> frozenset[int]:
     """Convert a single 6-string fret frame into its set of active MIDI pitches."""
     pitches = {

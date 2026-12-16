@@ -74,16 +74,18 @@ def _build_egdb_note(
 def discover_egdb_tracks(
     dataset_root: Path,
     val_start_clip: int = EGDB_VAL_START_CLIP,
+    audio_subdir: str = "audio_DI",
 ) -> tuple[TrackRecord, ...]:
-    """Discover matched EGDB raw ``audio_DI`` WAVs and ``audio_label`` MIDI files."""
-    audio_dir = dataset_root / "audio_DI"
+    """Discover matched EGDB WAVs from ``audio_subdir`` and ``audio_label`` MIDI files."""
+    audio_dir = dataset_root / audio_subdir
     label_dir = dataset_root / "audio_label"
     if not audio_dir.exists() or not label_dir.exists():
         raise DatasetNotFoundError(
             f"EGDB directories not found under {dataset_root}. "
-            "Expected 'audio_DI/' and 'audio_label/'."
+            f"Expected '{audio_subdir}/' and 'audio_label/'."
         )
 
+    prefix = "egdb" if audio_subdir == "audio_DI" else f"egdb_{audio_subdir.removeprefix('audio_').lower()}"
     records: list[TrackRecord] = []
     for wav_path in sorted(audio_dir.glob("*.wav"), key=_numeric_stem):
         midi_path = label_dir / f"{wav_path.stem}.midi"
@@ -93,7 +95,7 @@ def discover_egdb_tracks(
         split_tag = "egdb_val" if clip_num >= val_start_clip else "egdb_train"
         records.append(
             TrackRecord(
-                track_id=f"egdb_{wav_path.stem}",
+                track_id=f"{prefix}_{wav_path.stem}",
                 player_id=split_tag,
                 audio_path=wav_path,
                 annotation_path=midi_path,
@@ -101,7 +103,7 @@ def discover_egdb_tracks(
         )
 
     if not records:
-        raise DatasetNotFoundError(f"No matched EGDB DI tracks found under {dataset_root}.")
+        raise DatasetNotFoundError(f"No matched EGDB tracks found under {audio_dir}.")
     return tuple(records)
 
 

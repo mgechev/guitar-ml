@@ -4,16 +4,31 @@ Audio-to-guitar-tablature transcription built in progressive, composable stages:
 
 ```text
 Audio (WAV/FLAC)
-  └─► AudioFrontEnd (25 Hz frame embeddings [B, T, D])
-        ├── CqtCnnFrontEnd               (CQT spectrogram + 2D CNN)
-        ├── PrecomputedEmbeddingFrontEnd (SpectroStream 25 Hz continuous latents)
-        └── HybridFrontEnd               (CQT-CNN + SpectroStream fusion)
-  └─► GuitarTransformerEncoder           (self-attention over multi-second context)
-        ├── FrameTabHead                 (Stage 2: 6 strings × 21 fret classes per frame)
-        └── CrossAttentionTabDecoder     (Stage 3: autoregressive symbolic tab tokens)
+  ├─► v1 (25 Hz): AudioFrontEnd -> GuitarTransformerEncoder -> FrameTabHead / CrossAttentionTabDecoder
+  └─► v2 (50 Hz): 6-Harmonic CQT ResNet + BasicPitch ONNX -> Macaron Conformer -> Onsets-and-Frames Tab Head
 ```
 
-## Benchmark Results (GuitarSet Pickup Mix, Unseen Guitarist `05`)
+## v2 Benchmark Results (`50 Hz HCQT ResNet-Conformer + BasicPitch + Onsets-and-Frames`)
+
+Trained on `GuitarSet + EGDB Clean DI ×2 + EGDB Clean Amps (Fender Twin, Roland JC-120) + IDMT Electric` with fret-consistent pitch-shift and pickup-EQ augmentation (`3.0M` params, `73.6 ms` total per 2.0 s rolling window on Apple M1 Pro).
+
+| Model | EGDB Clean DI *(40 held-out raw DI)* | EGSet12 *(unseen Telecaster)* | GuitarSet Acoustic *(p05)* |
+| :--- | :---: | :---: | :---: |
+| **`v2 HCQT ResNet-Conformer + BP (50 Hz)`** | **MP `0.791` · Tab `0.763` · TDR `0.971`** | **MP `0.756` · Tab `0.650` · TDR `0.889`** | **MP `0.882` · Tab `0.864` · TDR `0.987`** |
+| `v1 CQT + BasicPitch (25 Hz)` | MP `0.776` · Tab `0.700` · TDR `0.919` | MP `0.767` · Tab `0.641` · TDR `0.865` | MP `0.870` · Tab `0.837` · TDR `0.974` |
+| `v1 Tri-Stream (CQT+BP+SS, 25 Hz)` | MP `0.752` · Tab `0.719` · TDR `0.971` | MP `0.695` · Tab `0.527` · TDR `0.792` | MP `0.868` · Tab `0.825` · TDR `0.965` |
+| `v1 Hybrid (CQT + SpectroStream, 25 Hz)` | MP `0.759` · Tab `0.721` · TDR `0.962` | MP `0.646` · Tab `0.480` · TDR `0.774` | MP `0.863` · Tab `0.829` · TDR `0.971` |
+
+### v2 Polyphony Breakdown (EGDB Clean DI Held-Out)
+
+| Activity Slice | Multipitch F1 | Tab F1 | TDR |
+| :--- | :---: | :---: | :---: |
+| Big chords (4+ strings) | `0.894` | `0.883` | `0.989` |
+| Full chords (3+ strings) | `0.895` | `0.872` | `0.978` |
+| Polyphonic (2+ strings) | `0.883` | `0.852` | `0.970` |
+| Single-note frames (1 string) | `0.730` | `0.705` | `0.975` |
+
+## v1 Benchmark Results (GuitarSet Pickup Mix, Unseen Guitarist `05`)
 
 | Model | Params | Multipitch F1 | Tab F1 | TDR |
 | :--- | :---: | :---: | :---: | :---: |
@@ -40,7 +55,10 @@ Audio (WAV/FLAC)
 # Run unit tests
 .venv/bin/pytest -v
 
-# Train individual models
+# Train v2 50 Hz HCQT ResNet-Conformer (recommended)
+.venv/bin/python scripts/train_v2_hcqt_conformer.py --epochs 16
+
+# Train v1 models
 .venv/bin/python scripts/train_baseline.py --epochs 15
 .venv/bin/python scripts/train_spectrostream.py --epochs 15
 .venv/bin/python scripts/train_hybrid.py --epochs 15
