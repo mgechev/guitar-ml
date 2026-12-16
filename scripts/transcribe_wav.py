@@ -32,13 +32,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("audio_path", type=Path, help="Path to a WAV/FLAC guitar recording.")
     parser.add_argument(
         "--mode",
-        choices=("cqt", "spectrostream", "hybrid", "stage3_cqt", "stage3_hybrid"),
-        default="hybrid",
+        choices=("v2", "cqt", "spectrostream", "hybrid", "stage3_cqt", "stage3_hybrid"),
+        default="v2",
         help="Model architecture matching the checkpoint.",
     )
-    parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints/baseline_hybrid.pt"))
+    parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints/v2_hcqt_conformer.pt"))
     parser.add_argument("--weights-dir", type=Path, default=DEFAULT_SS_WEIGHTS)
-    parser.add_argument("--window-frames", type=int, default=125)
+    parser.add_argument("--window-frames", type=int, default=200)
     parser.add_argument("--min-hold-frames", type=int, default=2)
     return parser.parse_args()
 
@@ -100,9 +100,32 @@ def predict_full_track(
     return np.concatenate(predictions, axis=0)
 
 
+def _transcribe_v2(audio_path: Path, checkpoint: Path, min_hold_frames: int) -> str:
+    from guitar_ml.decoding import ErgonomicDecodeConfig
+    from guitar_ml.live.engine import LiveChordEngine
+
+    engine = LiveChordEngine(
+        project_root=Path(__file__).resolve().parent.parent,
+        v2_checkpoint=checkpoint,
+        ergonomic_config=ErgonomicDecodeConfig(min_hold_frames=min_hold_frames),
+    )
+    payload = engine.analyze_file(audio_path, track_id=audio_path.stem, decoder="ergonomic")
+    chords = " -> ".join(ev["symbol"] for ev in payload.progression[:24])
+    frames = np.asarray(
+        [[20 if f is None else int(f) for f in fr["frets"]] for fr in payload.frames],
+        dtype=np.int64,
+    )
+    header = f"Detected Chords: {chords}\n" if chords else ""
+    return header + render_ascii_tab(frames, min_hold_frames=min_hold_frames)
+
+
 def main() -> None:
     """Load checkpoint, transcribe the audio file, and print ASCII tabs."""
     args = parse_args()
+    if args.mode == "v2":
+        print(_transcribe_v2(args.audio_path, args.checkpoint, args.min_hold_frames))
+        return
+
     ckpt = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
     audio_cfg = AudioConfig(**ckpt["audio_config"])
     model_cfg = ModelConfig(**ckpt["model_config"])

@@ -151,15 +151,26 @@ class HcqtConformerTranscriber(nn.Module):
             conformer_config.d_model, conformer_config.dropout
         )
 
+    def encode(
+        self,
+        hcqt: Tensor,
+        aux_pitch: Tensor | None = None,
+    ) -> Tensor:
+        """Encode [B, T, H, F] HCQT + optional Basic Pitch into [B, T, d_model] features."""
+        emb = self._hcqt_net(hcqt)
+        if self._aux_net is not None and self._fusion is not None and aux_pitch is not None:
+            aux_emb = self._aux_net(aux_pitch)
+            emb = self._fusion(torch.cat([emb, aux_emb], dim=-1)) + emb
+        return self._encoder(emb)
+
+    def decode_head(self, contextual: Tensor) -> OnsetsAndFramesOutput:
+        """Run the Onsets-and-Frames dual head on [B, T, d_model] Conformer features."""
+        return self._head(contextual)
+
     def forward(
         self,
         hcqt: Tensor,
         aux_pitch: Tensor | None = None,
     ) -> OnsetsAndFramesOutput:
         """Run forward pass on [B, T, H, F] HCQT and optional [B, T, E] Basic Pitch features."""
-        emb = self._hcqt_net(hcqt)
-        if self._aux_net is not None and self._fusion is not None and aux_pitch is not None:
-            aux_emb = self._aux_net(aux_pitch)
-            emb = self._fusion(torch.cat([emb, aux_emb], dim=-1)) + emb
-        contextual = self._encoder(emb)
-        return self._head(contextual)
+        return self.decode_head(self.encode(hcqt, aux_pitch))

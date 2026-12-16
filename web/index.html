@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Live Chord &amp; Fretboard Preview | guitar-ml</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <div>
+        <h1>guitar-ml <span class="brand-sub">Live Chord &amp; Fretboard Preview</span></h1>
+        <p class="subtitle">50 Hz HCQT ResNet-Conformer · Clean DI Electric &amp; Acoustic</p>
+      </div>
+    </div>
+    <div class="status-cluster">
+      <span id="status-badge" class="pill pill-idle">Ready</span>
+      <span id="latency-badge" class="pill pill-meta">Inference: —</span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="panel controls-panel" aria-label="Source and decoder controls">
+      <div class="control-group">
+        <span class="control-label">Input Mode</span>
+        <div class="segmented" role="group" aria-label="Input mode">
+          <button type="button" id="mode-demo-btn" class="seg-btn" aria-pressed="true">Demo Track</button>
+          <button type="button" id="mode-live-btn" class="seg-btn" aria-pressed="false">Live Interface</button>
+        </div>
+      </div>
+
+      <div class="control-group" id="demo-controls">
+        <label for="track-select" class="control-label">Held-Out Guitar Track</label>
+        <div class="inline-row">
+          <select id="track-select"></select>
+          <button type="button" id="analyze-btn" class="btn-primary">Load &amp; Play</button>
+        </div>
+      </div>
+
+      <div class="control-group" id="live-controls" hidden>
+        <label for="device-select" class="control-label">Audio Interface Input</label>
+        <div class="inline-row">
+          <select id="device-select"></select>
+          <button type="button" id="live-toggle-btn" class="btn-primary">Start Live</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label for="decoder-select" class="control-label">Decoder Head</label>
+        <select id="decoder-select"></select>
+      </div>
+
+      <div class="control-group">
+        <label for="certainty-select" class="control-label">Display Stability</label>
+        <select id="certainty-select"></select>
+      </div>
+
+      <div class="control-group upload-group">
+        <label for="file-upload" class="control-label">Or Drop / Pick WAV</label>
+        <input id="file-upload" type="file" accept=".wav,.flac,.mp3,.ogg">
+      </div>
+    </section>
+
+    <section class="hero-grid" aria-label="Live chord readout">
+      <article class="panel chord-hero">
+        <div class="chord-meta-row">
+          <span class="eyebrow">Detected Chord / Note</span>
+          <div class="status-cluster">
+            <span id="certainty-badge" class="pill pill-meta">Certainty: —</span>
+            <span id="hand-badge" class="pill pill-meta">Hand Pos: —</span>
+          </div>
+        </div>
+        <div class="chord-display-row">
+          <div id="chord-symbol" class="chord-symbol">—</div>
+          <div class="chord-details">
+            <div id="chord-quality" class="chord-quality">Press Load &amp; Play or plug in your DI guitar</div>
+            <ul id="chord-notes" class="note-chips" role="list"></ul>
+          </div>
+        </div>
+        <div id="audio-bar" class="audio-bar">
+          <audio id="audio-player" controls preload="auto"></audio>
+          <div id="level-meter-wrap" class="level-wrap" hidden>
+            <label for="level-meter" class="control-label">DI Level</label>
+            <progress id="level-meter" max="1" value="0">0%</progress>
+          </div>
+        </div>
+      </article>
+
+      <article class="panel legend-card">
+        <h2 class="card-title">Interval Colors</h2>
+        <ul class="legend-list" role="list">
+          <li><span class="swatch swatch-root" aria-hidden="true"></span>Root (R)</li>
+          <li><span class="swatch swatch-third" aria-hidden="true"></span>3rd / b3</li>
+          <li><span class="swatch swatch-fifth" aria-hidden="true"></span>5th</li>
+          <li><span class="swatch swatch-ext" aria-hidden="true"></span>7th / Extensions</li>
+          <li><span class="swatch swatch-box" aria-hidden="true"></span>Ergonomic Hand Box</li>
+        </ul>
+        <p class="hint">Click any chord chip in the progression timeline below to jump straight to that chord.</p>
+      </article>
+    </section>
+
+    <section class="panel fretboard-panel" aria-label="Live guitar fretboard">
+      <div class="section-head">
+        <h2>Interactive Fretboard (Standard E–A–D–G–B–e)</h2>
+        <span id="fret-summary" class="mono-meta">x - x - x - x - x - x</span>
+      </div>
+      <div class="fretboard-scroll">
+        <svg id="fretboard-svg" role="img" viewBox="0 0 1120 236" aria-label="Guitar fretboard showing currently played chord positions">
+          <title>Live 6-string guitar fretboard diagram</title>
+        </svg>
+      </div>
+    </section>
+
+    <section class="panel progression-panel" aria-label="Chord progression timeline">
+      <div class="section-head">
+        <h2>Chord Progression</h2>
+        <span id="progression-count" class="mono-meta">0 events</span>
+      </div>
+      <div id="progression-strip" class="progression-strip"></div>
+    </section>
+
+    <section class="panel tab-panel" aria-label="Live scrolling tablature">
+      <div class="section-head">
+        <h2>Scrolling 6-String Tablature</h2>
+        <span id="time-readout" class="mono-meta">0.00 s</span>
+      </div>
+      <pre id="live-tab-pre" class="tab-pre">e|------------------------------------------------------------|
+B|------------------------------------------------------------|
+G|------------------------------------------------------------|
+D|------------------------------------------------------------|
+A|------------------------------------------------------------|
+E|------------------------------------------------------------|</pre>
+    </section>
+  </main>
+
+  <div id="chord-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

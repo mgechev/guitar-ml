@@ -5,17 +5,19 @@ Audio-to-guitar-tablature transcription built in progressive, composable stages:
 ```text
 Audio (WAV/FLAC)
   ├─► v1 (25 Hz): AudioFrontEnd -> GuitarTransformerEncoder -> FrameTabHead / CrossAttentionTabDecoder
-  └─► v2 (50 Hz): 6-Harmonic CQT ResNet + BasicPitch ONNX -> Macaron Conformer -> Onsets-and-Frames Tab Head
+  ├─► v2 (50 Hz): 6-Harmonic CQT ResNet + BasicPitch ONNX -> Macaron Conformer -> Onsets-and-Frames Tab Head
+  └─► v3 (50 Hz): Warm-Started HCQT ResNet-Conformer -> Onsets + Offsets + Factorized 49-Pitch->Fretboard Routing
 ```
 
-## v2 Benchmark Results (`50 Hz HCQT ResNet-Conformer + BasicPitch + Onsets-and-Frames`)
-
-Trained on `GuitarSet + EGDB Clean DI ×2 + EGDB Clean Amps (Fender Twin, Roland JC-120) + IDMT Electric` with fret-consistent pitch-shift and pickup-EQ augmentation (`3.0M` params, `73.6 ms` total per 2.0 s rolling window on Apple M1 Pro).
+## v3 & v2 Benchmark Results (50 Hz Models)
 
 | Model | EGDB Clean DI *(40 held-out raw DI)* | EGSet12 *(unseen Telecaster)* | GuitarSet Acoustic *(p05)* |
 | :--- | :---: | :---: | :---: |
-| **`v2 HCQT ResNet-Conformer + BP (50 Hz)`** | **MP `0.791` · Tab `0.763` · TDR `0.971`** | **MP `0.756` · Tab `0.650` · TDR `0.889`** | **MP `0.882` · Tab `0.864` · TDR `0.987`** |
-| `v1 CQT + BasicPitch (25 Hz)` | MP `0.776` · Tab `0.700` · TDR `0.919` | MP `0.767` · Tab `0.641` · TDR `0.865` | MP `0.870` · Tab `0.837` · TDR `0.974` |
+| **`v3 Factorized + Offsets (Best Unseen Electric)`** | Frame `0.765` · Note **`0.788`** · TDR `0.969` | **Frame `0.664` · Note `0.610` · TDR `0.895`** | **Frame `0.871` · Note `0.827` · TDR `0.985`** |
+| **`v2 + Event Cross-Attention + Ergonomic`** | **Frame `0.771`** · TDR **`0.974`** | Frame `0.637` · TDR `0.878` | Frame `0.870` · TDR `0.987` |
+| **`v2 + Ergonomic Viterbi`** | Frame `0.768` · Note **`0.791`** · TDR `0.972` | Frame `0.649` · Note `0.578` · TDR `0.884` | Frame `0.870` · Note `0.822` · TDR `0.987` |
+| `v2 HCQT ResNet-Conformer + BP (Raw 50 Hz)` | Frame `0.763` · TDR `0.971` | Frame `0.650` · TDR `0.889` | Frame `0.864` · TDR `0.987` |
+| `v1 CQT + BasicPitch (25 Hz)` | Frame `0.700` · TDR `0.919` | Frame `0.641` · TDR `0.865` | Frame `0.837` · TDR `0.974` |
 | `v1 Tri-Stream (CQT+BP+SS, 25 Hz)` | MP `0.752` · Tab `0.719` · TDR `0.971` | MP `0.695` · Tab `0.527` · TDR `0.792` | MP `0.868` · Tab `0.825` · TDR `0.965` |
 | `v1 Hybrid (CQT + SpectroStream, 25 Hz)` | MP `0.759` · Tab `0.721` · TDR `0.962` | MP `0.646` · Tab `0.480` · TDR `0.774` | MP `0.863` · Tab `0.829` · TDR `0.971` |
 
@@ -55,8 +57,14 @@ Trained on `GuitarSet + EGDB Clean DI ×2 + EGDB Clean Amps (Fender Twin, Roland
 # Run unit tests
 .venv/bin/pytest -v
 
+# Launch the Live Chord & Fretboard Preview Web UI (demo tracks + live DI audio interface)
+.venv/bin/python scripts/live_chord_ui.py --port 8765
+
 # Train v2 50 Hz HCQT ResNet-Conformer (recommended)
 .venv/bin/python scripts/train_v2_hcqt_conformer.py --epochs 16
+
+# Train Event-Level Cross-Attention refinement head atop frozen v2
+.venv/bin/python scripts/train_event_cross_attention.py --epochs 6
 
 # Train v1 models
 .venv/bin/python scripts/train_baseline.py --epochs 15

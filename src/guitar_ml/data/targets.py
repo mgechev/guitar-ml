@@ -78,6 +78,65 @@ def notes_to_onset_frames(
     return onsets
 
 
+def notes_to_offset_frames(
+    notes: Sequence[NoteEvent],
+    num_frames: int,
+    frame_rate_hz: float,
+    soft_neighbor_weight: float = 0.5,
+) -> np.ndarray:
+    """Rasterize note release/offset frames onto a (T, 6) float32 target matrix in [0, 1].
+
+    Marks ``1.0`` at the exact first released frame matching ``notes_to_tab_frames`` and
+    ``soft_neighbor_weight`` at the immediately following frame for sub-frame tolerance.
+    """
+    offsets = np.zeros((num_frames, NUM_STRINGS), dtype=np.float32)
+    if num_frames <= 0:
+        return offsets
+
+    for note in notes:
+        start_idx = max(0, int(round(note.onset_sec * frame_rate_hz)))
+        offset_idx = max(start_idx + 1, int(round(note.offset_sec * frame_rate_hz)))
+        if not 0 <= offset_idx < num_frames:
+            continue
+        offsets[offset_idx, note.string_index] = 1.0
+        if offset_idx + 1 < num_frames and soft_neighbor_weight > 0.0:
+            offsets[offset_idx + 1, note.string_index] = max(
+                float(offsets[offset_idx + 1, note.string_index]), soft_neighbor_weight
+            )
+
+    return offsets
+
+
+def targets_to_offset_frames(
+    targets: np.ndarray,
+    soft_neighbor_weight: float = 0.5,
+) -> np.ndarray:
+    """Compute (T, 6) soft note-offset targets directly from cached (T, 6) fret targets.
+
+    Detects every frame where a previously active string transitions to silence or a
+    different fret without requiring audio or annotation re-caching.
+    """
+    if targets.ndim != 2 or targets.shape[1] != NUM_STRINGS:
+        raise ValueError(
+            f"Expected targets of shape (T, {NUM_STRINGS}), got {targets.shape}."
+        )
+
+    num_frames = len(targets)
+    offsets = np.zeros((num_frames, NUM_STRINGS), dtype=np.float32)
+    if num_frames < 2:
+        return offsets
+
+    prev_active = targets[:-1] != SILENT_CLASS
+    changed = targets[1:] != targets[:-1]
+    offsets[1:][prev_active & changed] = 1.0
+
+    if soft_neighbor_weight > 0.0 and num_frames >= 3:
+        neighbor = offsets[1:-1] * np.float32(soft_neighbor_weight)
+        offsets[2:] = np.maximum(offsets[2:], neighbor)
+
+    return offsets
+
+
 def tab_frame_to_midi_set(frame_frets: np.ndarray) -> frozenset[int]:
     """Convert a single 6-string fret frame into its set of active MIDI pitches."""
     pitches = {
