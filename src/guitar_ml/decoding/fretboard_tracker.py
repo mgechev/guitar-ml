@@ -68,17 +68,20 @@ def _voicing_span(voicing: tuple[int, ...]) -> int:
 
 
 def _relative_pitch_acoustic_scores(
-    frame_probs: np.ndarray,
+    frame_probs: np.ndarray | None,
     frame_log_probs: np.ndarray,
     midi: int,
     conf_scale: float,
 ) -> dict[tuple[int, int], float]:
-    """Confidence-gated acoustic tie-breaker across valid (string, fret) options for ``midi``."""
+    """Normalize string-assignment scores strictly across valid (string, fret) options for ``midi``."""
     opts = PITCH_TO_FRET_CANDIDATES.get(midi, ())
     if not opts:
         return {}
-    peak_prob = max(float(frame_probs[s, f]) for s, f in opts)
-    gate = min(1.0, peak_prob / max(1e-6, conf_scale))
+    if frame_probs is not None:
+        peak_prob = max(float(frame_probs[s, f]) for s, f in opts)
+        gate = min(1.0, peak_prob / max(1e-6, conf_scale))
+    else:
+        gate = 1.0
     raw = np.array([float(frame_log_probs[s, f]) for s, f in opts], dtype=np.float64)
     shifted = raw - np.max(raw)
     log_norm = shifted - np.log(np.sum(np.exp(shifted)) + 1e-12)
@@ -100,7 +103,7 @@ def enumerate_chord_voicings(
         _relative_pitch_acoustic_scores(
             frame_probs, frame_log_probs, p, config.acoustic_conf_scale
         )
-        if frame_probs is not None and frame_log_probs is not None
+        if frame_log_probs is not None
         else {}
         for p in valid_pitches
     ]
@@ -253,8 +256,13 @@ def track_fretboard_path(
     onset_probs: np.ndarray | None = None,
     config: FretboardTrackerConfig | None = None,
     causal_only: bool = False,
+    raw_assign_logits: bool = False,
 ) -> np.ndarray:
-    """Route Stage-1 [T, 49] pitch probabilities onto a smooth [T, 6] fretboard path."""
+    """Route Stage-1 [T, 49] pitch probabilities onto a smooth [T, 6] fretboard path.
+
+    Set ``raw_assign_logits=True`` when passing Stage-2 ``V4FretboardAssigner`` [T, 6, 20]
+    logits (which are already calibrated across strings per pitch, not per-string softmax).
+    """
     cfg = config or FretboardTrackerConfig()
     num_frames = len(pitch_probs)
     if num_frames == 0:
@@ -262,11 +270,12 @@ def track_fretboard_path(
 
     active_roll = _threshold_pitch_matrix(pitch_probs, onset_probs, cfg)
     spans = _segment_pitch_events(active_roll)
-    probs, log_probs = (
-        _softmax_and_log_softmax(acoustic_frame_logits)
-        if acoustic_frame_logits is not None
-        else (None, None)
-    )
+    if acoustic_frame_logits is None:
+        probs, log_probs = None, None
+    elif raw_assign_logits:
+        probs, log_probs = None, acoustic_frame_logits.astype(np.float64, copy=False)
+    else:
+        probs, log_probs = _softmax_and_log_softmax(acoustic_frame_logits)
 
     # Viterbi DP over non-silent pitch events (keeps silent spans empty).
     silent_voicing = (SILENT_CLASS,) * NUM_STRINGS

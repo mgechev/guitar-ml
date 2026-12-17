@@ -13,7 +13,10 @@ Audio (WAV/FLAC)
 
 | Model | EGDB Clean DI *(40 held-out raw DI)* | EGSet12 *(unseen Telecaster)* | GuitarSet Acoustic *(p05)* |
 | :--- | :---: | :---: | :---: |
-| **`v3 Factorized + Offsets (Best Unseen Electric)`** | Frame `0.765` · Note **`0.788`** · TDR `0.969` | **Frame `0.664` · Note `0.610` · TDR `0.895`** | **Frame `0.871` · Note `0.827` · TDR `0.985`** |
+| **`v4 Decoupled (60% BP + 40% v3 → FretboardTracker)`** | Frame `0.760` · Note `0.777` · TDR `0.960` | **Frame `0.694` · Note `0.628` · MP `0.813`** | Frame `0.856` · Note `0.799` · TDR `0.975` |
+| **`v4 8K-Song GuitarPro Stage2 + 60BP/40v3`** | Frame `0.755` · Note `0.760` · TDR `0.958` | Frame `0.685` · Note `0.623` · **Note Pitch `0.764`** | Frame `0.853` · Note `0.787` · TDR `0.975` |
+| **`v4 Trained Stage1 → Stage2 (audio-only)`** | Frame `0.762` · **Note `0.789` (Pitch `0.817`)** | Frame `0.651` *(causal)* · Note Pitch `0.736` | Frame `0.866` · Note `0.822` *(Pitch `0.841`)* |
+| **`v3 Factorized + Offsets`** | Frame `0.765` · Note `0.788` · TDR `0.969` | Frame `0.664` · Note `0.610` · **TDR `0.895`** | **Frame `0.871` · Note `0.827`** · TDR `0.985` |
 | **`v2 + Event Cross-Attention + Ergonomic`** | **Frame `0.771`** · TDR **`0.974`** | Frame `0.637` · TDR `0.878` | Frame `0.870` · TDR `0.987` |
 | **`v2 + Ergonomic Viterbi`** | Frame `0.768` · Note **`0.791`** · TDR `0.972` | Frame `0.649` · Note `0.578` · TDR `0.884` | Frame `0.870` · Note `0.822` · TDR `0.987` |
 | `v2 HCQT ResNet-Conformer + BP (Raw 50 Hz)` | Frame `0.763` · TDR `0.971` | Frame `0.650` · TDR `0.889` | Frame `0.864` · TDR `0.987` |

@@ -386,6 +386,12 @@ async function init() {
       return opt;
     })
   );
+  const preferredInput = catalog.audio_inputs.find((d) =>
+    /irig|scarlett|focusrite|apollo|guitar|usb audio/i.test(d.name)
+  );
+  if (preferredInput) {
+    els.deviceSelect.value = String(preferredInput.id);
+  }
 
   const onSettingChange = () => {
     if (state.mode === "demo" && state.analysis) {
