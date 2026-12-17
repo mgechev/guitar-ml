@@ -57,8 +57,11 @@ def create_app(project_root: Path) -> FastAPI:
     app = FastAPI(title="guitar-ml Live Chord & Fretboard Preview")
     engine = LiveChordEngine(project_root)
     web_dir = project_root / "web"
+    docs_dir = project_root / "docs"
 
     app.mount("/static", StaticFiles(directory=str(web_dir)), name="static")
+    if docs_dir.exists():
+        app.mount("/pipeline", StaticFiles(directory=str(docs_dir), html=True), name="pipeline")
 
     @app.get("/")
     async def index() -> FileResponse:

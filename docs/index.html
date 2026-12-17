@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-preset="studio">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark light" />
+  <title>guitar-ml v4 — Interactive Pipeline Architecture Explorer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <div class="brand-badge">
+        <span class="brand-dot" aria-hidden="true"></span>
+        guitar-ml v4
+      </div>
+      <nav class="breadcrumb" id="breadcrumb" aria-label="Navigation breadcrumb"></nav>
+    </div>
+
+    <div class="mode-tabs" role="tablist" aria-label="Visualization views">
+      <button class="mode-tab active" data-mode="flow" role="tab" aria-selected="true" type="button">Flow</button>
+      <button class="mode-tab" data-mode="intuition" role="tab" aria-selected="false" type="button">How It Works</button>
+      <button class="mode-tab" data-mode="tensors" role="tab" aria-selected="false" type="button">Tensors</button>
+      <button class="mode-tab" data-mode="fretboard" role="tab" aria-selected="false" type="button">Fretboard</button>
+    </div>
+
+    <div class="variant-group">
+      <button id="btn-theme-toggle" class="btn-chip" type="button" aria-label="Switch color theme" title="Switch theme">☀</button>
+      <button id="btn-open-concepts" class="btn-chip concepts-btn" type="button">
+        <span class="concepts-full">Concepts</span>
+        <span class="concepts-short">Guide</span>
+      </button>
+      <label for="variant-select" class="visually-hidden">Select guitar-ml model variant</label>
+      <select id="variant-select" class="variant-select"></select>
+    </div>
+  </header>
+
+  <main id="flow-overlay" class="lab-overlay visible" aria-label="Interactive Pipeline Flow"></main>
+  <main id="intuition-overlay" class="lab-overlay" aria-label="How guitar-ml v4 Works"></main>
+  <main id="tensors-overlay" class="lab-overlay" aria-label="Layer Tensors and Routing Explorer"></main>
+  <main id="fretboard-overlay" class="lab-overlay" aria-label="Stage 2 Viterbi Fretboard Playground"></main>
+
+  <dialog id="concept-drawer" class="concept-drawer" aria-labelledby="concept-drawer-title"></dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
