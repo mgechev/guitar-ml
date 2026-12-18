@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from scipy.signal import resample_poly
 
+from guitar_ml.live.debug_routes import create_debug_router
 from guitar_ml.live.engine import LiveChordEngine
 
 _ACTIVE_LIVE_STREAMS: int = 0
@@ -63,6 +64,7 @@ def create_app(project_root: Path) -> FastAPI:
     app.mount("/static", StaticFiles(directory=str(web_dir)), name="static")
     if docs_dir.exists():
         app.mount("/pipeline", StaticFiles(directory=str(docs_dir), html=True), name="pipeline")
+    app.include_router(create_debug_router(engine, project_root))
 
     @app.get("/")
     async def index() -> FileResponse:

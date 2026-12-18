@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Acoustic Debug &amp; Capture Studio | guitar-ml</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/debug.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <div>
+        <h1>guitar-ml <span class="brand-sub">Visual Debug &amp; Data Collection Studio</span></h1>
+        <p class="subtitle">Synced Webcam + Uncompressed Mic Audio vs. v9 Harmonic-Axial Detection</p>
+      </div>
+    </div>
+    <nav class="status-cluster" aria-label="Workspace">
+      <a href="/" class="pill pill-meta nav-link">Live Fretboard</a>
+      <a href="/pipeline/" class="pill pill-meta nav-link">Pipeline Explorer</a>
+      <span id="debug-status" class="pill pill-idle" role="status" aria-live="polite">Ready</span>
+    </nav>
+  </header>
+
+  <main id="main-content" class="debug-workspace" tabindex="-1">
+    <section class="panel debug-controls" aria-label="Recording and drill controls">
+      <div class="control-group">
+        <span class="control-label">Session Mode</span>
+        <div class="segmented" role="group" aria-label="Capture mode">
+          <button type="button" id="mode-free-btn" class="seg-btn" aria-pressed="true">Free Play + Visual Audit</button>
+          <button type="button" id="mode-guided-btn" class="seg-btn" aria-pressed="false">Guided Drill</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label for="guitar-type-select" class="control-label">Guitar / Mic Setup</label>
+        <select id="guitar-type-select">
+          <option value="nylon_acoustic_mic">Nylon Classical (Room Mic)</option>
+          <option value="steel_acoustic_mic">Steel Acoustic (Room Mic)</option>
+          <option value="electric_clean_di">Electric Clean DI</option>
+          <option value="electric_amp_mic">Electric Amp (Mic)</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label for="debug-decoder-select" class="control-label">Model</label>
+        <select id="debug-decoder-select"></select>
+      </div>
+
+      <div class="control-group" id="drill-group" hidden>
+        <label for="drill-select" class="control-label">Target Chord / String Drill</label>
+        <select id="drill-select"></select>
+      </div>
+
+      <div class="control-group">
+        <label for="mic-notes-input" class="control-label">Take Note (optional)</label>
+        <input id="mic-notes-input" type="text" placeholder="e.g. MacBook mic 50cm, fingerstyle">
+      </div>
+
+      <div class="action-bar">
+        <button type="button" id="arm-av-btn" class="btn-secondary">1. Enable Camera &amp; Mic</button>
+        <button type="button" id="record-btn" class="btn-primary" disabled>2. Record Take</button>
+        <button type="button" id="stop-btn" class="btn-danger" disabled>Stop &amp; Analyze</button>
+        <button type="button" id="save-take-btn" class="btn-success" disabled>3. Save to Dataset</button>
+      </div>
+    </section>
+
+    <div class="debug-stage-grid">
+      <section class="panel media-panel" aria-label="Webcam and onset visual frame">
+        <div class="section-head">
+          <h2 id="media-heading">Camera Feed &amp; Onset Hand Snapshot</h2>
+          <div class="inline-controls">
+            <button type="button" id="mirror-btn" class="btn-ghost" aria-pressed="true">Mirror Video</button>
+            <button type="button" id="guide-btn" class="btn-ghost" aria-pressed="true">Neck Guide</button>
+            <span id="rec-timer" class="mono-meta">0.0 s</span>
+          </div>
+        </div>
+
+        <div class="media-frame">
+          <video id="camera-preview" autoplay muted playsinline class="mirrored"></video>
+          <img id="snapshot-view" alt="Captured guitarist hand position at selected onset" hidden>
+          <div id="neck-guide" class="neck-guide" aria-hidden="true">
+            <span>Align guitar neck here for crisp visual inspection</span>
+          </div>
+        </div>
+
+        <div class="meter-row">
+          <label for="mic-meter" class="control-label">Mic Level (Unprocessed)</label>
+          <progress id="mic-meter" max="1" value="0">0%</progress>
+          <button type="button" id="back-to-live-btn" class="btn-ghost" hidden>Return to Live Camera</button>
+        </div>
+
+        <audio id="take-audio" controls hidden></audio>
+      </section>
+
+      <section class="panel diff-panel" aria-label="Visual vs model fretboard comparison">
+        <div class="section-head">
+          <h2>Model Detection vs. Ground Truth</h2>
+          <div class="status-cluster">
+            <span id="diff-string-f1" class="pill pill-meta">Tab Match: —</span>
+            <span id="diff-pitch-f1" class="pill pill-meta">Pitch Match: —</span>
+          </div>
+        </div>
+
+        <div class="diff-summary-bar">
+          <div>
+            <span class="eyebrow">Predicted</span>
+            <strong id="pred-chord-label" class="big-chord">—</strong>
+          </div>
+          <div class="diff-legend" aria-label="Comparison legend">
+            <span><i class="dot dot-match"></i>Exact Match</span>
+            <span><i class="dot dot-shift"></i>Right Pitch, Wrong String</span>
+            <span><i class="dot dot-fp"></i>Wrong / Extra Note</span>
+            <span><i class="dot dot-miss"></i>Missed Target</span>
+          </div>
+        </div>
+
+        <div class="fretboard-scroll">
+          <svg id="diff-fretboard-svg" role="img" viewBox="0 0 980 230" aria-label="Interactive comparison fretboard; click any fret to set expected ground truth">
+            <title>Comparison 6-string fretboard (click frets to edit ground truth)</title>
+          </svg>
+        </div>
+
+        <div class="edit-toolbar">
+          <span id="edit-hint" class="hint">Click any fret above to set or correct the true voicing for this onset (click again to mute string).</span>
+          <div class="inline-controls">
+            <button type="button" id="copy-pred-btn" class="btn-ghost" disabled>Accept Model Guess</button>
+            <button type="button" id="clear-gt-btn" class="btn-ghost">Clear Ground Truth</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel onsets-panel" aria-label="Detected note and chord onsets">
+      <div class="section-head">
+        <h2>Onset Visual Audit Strip</h2>
+        <span id="onset-count" class="mono-meta">Record a take to snap webcam keyframes at every detected note/chord onset</span>
+      </div>
+      <div id="onset-strip" class="onset-strip" role="list"></div>
+    </section>
+
+    <section class="panel captures-panel" aria-label="Saved custom captures">
+      <div class="section-head">
+        <h2>Saved Custom Dataset Takes</h2>
+        <span id="capture-dir-label" class="mono-meta">data/custom_captures/</span>
+      </div>
+      <div id="captures-list" class="captures-list" role="list"></div>
+    </section>
+  </main>
+
+  <script type="module" src="/static/debug.js"></script>
+</body>
+</html>
