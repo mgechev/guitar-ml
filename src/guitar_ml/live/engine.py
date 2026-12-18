@@ -23,7 +23,9 @@ from guitar_ml.data.basic_pitch import (
     GUITAR_NUM_PITCHES,
 )
 from guitar_ml.data.egdb import discover_egdb_tracks
+from guitar_ml.data.features import load_mono_audio
 from guitar_ml.data.hcqt import HcqtConfig, compute_hcqt, extract_hcqt_from_file
+from guitar_ml.data.logmel import LogMelConfig, compute_logmel
 from guitar_ml.decoding import (
     CERTAINTY_PRESETS,
     ErgonomicDecodeConfig,
@@ -35,6 +37,7 @@ from guitar_ml.decoding import (
     track_fretboard_path,
 )
 from guitar_ml.evaluation import extract_tab_note_events
+from guitar_ml.live.ensemble_backend import V9DesktopEnsembleBackend
 from guitar_ml.models.conformer import ConformerConfig
 from guitar_ml.models.hcqt_transcriber import HcqtConformerTranscriber
 from guitar_ml.training.trainer import select_device
@@ -274,6 +277,8 @@ class LiveChordEngine:
         )
         self._xa_head = self._try_load_event_xa(project_root / event_xa_checkpoint)
         self._v3_model = self._try_load_v3(project_root / v3_checkpoint)
+        self._v9_backend = V9DesktopEnsembleBackend.try_load(project_root, self._device)
+        self._mel_cfg = self._v9_backend.mel_config if self._v9_backend is not None else LogMelConfig()
 
     def _try_load_v3(self, path: Path) -> torch.nn.Module | None:
         if not path.exists():
@@ -312,6 +317,14 @@ class LiveChordEngine:
     @property
     def available_decoders(self) -> list[dict[str, str]]:
         decoders: list[dict[str, str]] = []
+        if self._v9_backend is not None:
+            if self._v9_backend.has_full_ensemble:
+                decoders.append(
+                    {"id": "v9_ensemble", "label": "v9+v8+v6-C 3-Model Ensemble + Beam Tracker (Best Overall · 45ms MPS)"}
+                )
+            decoders.append(
+                {"id": "v9_axial", "label": "v9 2D Harmonic-Axial + Beam Tracker (Fast · 15ms MPS)"}
+            )
         if self._v3_model is not None:
             decoders.append(
                 {"id": "decoupled_v4", "label": "v4 Decoupled Pitch + Fretboard Tracker (Best Unseen Electric)"}
@@ -376,13 +389,47 @@ class LiveChordEngine:
         prev_frets: np.ndarray | None = None,
         hand_center: float | None = None,
         tail_frames: int | None = None,
+        logmel: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Run model + decoder + certainty stabilizer -> (frets, onset_probs, centers, confs)."""
+        if decoder in ("v9_ensemble", "v9_axial") and self._v9_backend is not None and logmel is not None:
+            logits = self._v9_backend.predict_logits(
+                hcqt,
+                bp,
+                logmel,
+                causal_chunked=(tail_frames is not None),
+                use_ensemble=(decoder == "v9_ensemble"),
+            )
+            if tail_frames is not None and len(logits.frame_logits) > tail_frames:
+                from guitar_ml.live.ensemble_backend import EnsembleLogits
+
+                logits = EnsembleLogits(
+                    logits.frame_logits[-tail_frames:],
+                    logits.onset_logits[-tail_frames:],
+                    logits.offset_logits[-tail_frames:],
+                    logits.pitch_logits[-tail_frames:],
+                )
+            raw_frets = self._v9_backend.decode_beam(logits)
+            centers = _compute_hand_centers(raw_frets)
+            onset_probs = 1.0 / (1.0 + np.exp(-np.clip(logits.onset_logits, -30.0, 30.0)))
+            stab_cfg = CERTAINTY_PRESETS.get(certainty, CERTAINTY_PRESETS["high"])
+            stabilized = stabilize_for_display(
+                logits.frame_logits,
+                raw_frets,
+                onset_probs=onset_probs,
+                config=stab_cfg,
+                initial_locked_frets=prev_frets,
+            )
+            return stabilized.frets, onset_probs, centers, stabilized.confidences
+
         if decoder in ("v3_factorized", "decoupled_v4") and self._v3_model is not None:
             fl, ol, ofl, pl = self._infer_v3_logits(hcqt, bp)
             offset_p = 1.0 / (1.0 + np.exp(-np.clip(ofl, -30.0, 30.0)))
+            onset_p = 1.0 / (1.0 + np.exp(-np.clip(ol, -30.0, 30.0)))
             adjusted = fl.copy()
-            adjusted[:, :, :SILENT_CLASS] -= 1.8 * offset_p[:, :, None]
+            release = (offset_p >= 0.35) & (onset_p < 0.45)
+            if np.any(release):
+                adjusted[release, :SILENT_CLASS] -= 1.8 * offset_p[release, None]
             active_logits = adjusted
             erg_cfg = ErgonomicDecodeConfig(silent_logit_bias=0.15)
         else:
@@ -464,7 +511,7 @@ class LiveChordEngine:
         self,
         audio_path: Path,
         track_id: str,
-        decoder: str = "v3_factorized",
+        decoder: str = "v9_ensemble",
         certainty: str = "high",
     ) -> TrackAnalysisPayload:
         """Analyze a full guitar WAV/FLAC into a 50 Hz synchronized chord timeline."""
@@ -473,11 +520,13 @@ class LiveChordEngine:
             return self._analysis_cache[cache_key]
 
         t0 = time.perf_counter()
-        hcqt = extract_hcqt_from_file(audio_path, self._hcqt_cfg)
+        mono = load_mono_audio(audio_path, self._hcqt_cfg.sample_rate)
+        hcqt = compute_hcqt(mono, self._hcqt_cfg)
+        logmel = compute_logmel(mono, self._mel_cfg)
         bp = self._bp.extract_from_file(audio_path)
-        n_frames = min(len(hcqt), len(bp))
+        n_frames = min(len(hcqt), len(bp), len(logmel))
         frets, onset_probs, hand_centers, confs = self._run_model_and_decode(
-            hcqt[:n_frames], bp[:n_frames], decoder, certainty=certainty
+            hcqt[:n_frames], bp[:n_frames], decoder, certainty=certainty, logmel=logmel[:n_frames]
         )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
@@ -504,7 +553,7 @@ class LiveChordEngine:
     def analyze_live_buffer(
         self,
         mono_25k6: np.ndarray,
-        decoder: str = "v3_factorized",
+        decoder: str = "v9_ensemble",
         certainty: str = "high",
         prev_frets: np.ndarray | None = None,
         hand_center: float | None = None,
@@ -520,9 +569,10 @@ class LiveChordEngine:
             return snap, silent, hand_center
 
         hcqt = compute_hcqt(mono_25k6, self._hcqt_cfg)
+        logmel = compute_logmel(mono_25k6, self._mel_cfg)
         mono_22k = resample_poly(mono_25k6, up=441, down=512).astype(np.float32)
         bp = self._bp.extract_from_array(mono_22k, duration_sec=len(mono_25k6) / self.sample_rate)
-        n_frames = min(len(hcqt), len(bp))
+        n_frames = min(len(hcqt), len(bp), len(logmel))
         frets, onset_probs, centers, confs = self._run_model_and_decode(
             hcqt[:n_frames],
             bp[:n_frames],
@@ -530,7 +580,8 @@ class LiveChordEngine:
             certainty=certainty,
             prev_frets=prev_frets,
             hand_center=hand_center,
-            tail_frames=12,
+            tail_frames=16,
+            logmel=logmel[:n_frames],
         )
         # Use penultimate frame (20 ms lookahead) for cleanest live stability.
         pick = max(0, len(frets) - 2)

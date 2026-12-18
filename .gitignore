@@ -9,3 +9,4 @@ __pycache__/
 *.wav
 *.npz
 .DS_Store
+/.mt3_checkpoints/

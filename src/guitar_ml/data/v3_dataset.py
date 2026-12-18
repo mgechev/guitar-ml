@@ -39,6 +39,11 @@ class V3AugmentConfig:
     time_mask_prob: float = 0.25
     time_mask_min_width: int = 2
     time_mask_max_width: int = 5
+    harmonic_tilt_prob: float = 0.65
+    harmonic_tilt_range: float = 0.65
+    room_reverb_prob: float = 0.40
+    room_noise_std_max: float = 0.14
+    mic_bass_rolloff_prob: float = 0.35
 
 
 def _mask_overflow_offsets(offsets: Tensor, targets: Tensor, semitones: int) -> Tensor:
@@ -133,6 +138,40 @@ def _apply_spec_augment(hcqt: Tensor, cfg: V3AugmentConfig) -> Tensor:
     return masked
 
 
+def _apply_nylon_and_mic_augment(hcqt: Tensor, cfg: V3AugmentConfig) -> Tensor:
+    """Simulate nylon harmonic roll-off, room-mic reverb smearing, bass roll-off, and noise."""
+    out = hcqt
+    num_frames, num_harmonics, num_bins = out.shape
+
+    # 1. Per-harmonic brightness tilt (attenuates or boosts 2x..5x overtones relative to 1x)
+    if float(torch.rand(1).item()) < cfg.harmonic_tilt_prob and num_harmonics >= 2:
+        h_slope = _uniform(-cfg.harmonic_tilt_range, cfg.harmonic_tilt_range * 0.6)
+        h_axis = torch.linspace(-0.2, 1.0, num_harmonics, dtype=out.dtype).view(1, -1, 1)
+        out = out + h_slope * h_axis
+
+    # 2. Laptop/phone mic low-end roll-off below ~130 Hz (first ~24 CQT bins)
+    if float(torch.rand(1).item()) < cfg.mic_bass_rolloff_prob and num_bins >= 24:
+        drop = _uniform(0.15, 0.75)
+        ramp = torch.zeros(num_bins, dtype=out.dtype)
+        ramp[:24] = torch.linspace(-drop, 0.0, 24, dtype=out.dtype)
+        out = out + ramp.view(1, 1, -1)
+
+    # 3. Short room-reverb decay tail along time (2..4 frames = 40..80 ms at 50 Hz)
+    if float(torch.rand(1).item()) < cfg.room_reverb_prob and num_frames >= 6:
+        decay = _uniform(0.12, 0.32)
+        rev = out.clone()
+        rev[1:] = torch.maximum(rev[1:], out[:-1] - (1.0 - decay) * 0.45)
+        rev[2:] = torch.maximum(rev[2:], out[:-2] - (1.0 - decay) * 0.85)
+        out = 0.75 * out + 0.25 * rev
+
+    # 4. Light ambient room noise floor
+    if cfg.room_noise_std_max > 0.0 and float(torch.rand(1).item()) < 0.45:
+        sigma = _uniform(0.02, cfg.room_noise_std_max)
+        out = out + torch.randn_like(out) * sigma
+
+    return out
+
+
 def augment_v3_sample(
     hcqt: Tensor,
     bp: Tensor,
@@ -142,7 +181,7 @@ def augment_v3_sample(
     bins_per_semitone: int,
     config: V3AugmentConfig,
 ) -> V3Sample:
-    """Apply v3 pitch shift, pickup-EQ/gain, and SpecAugment without mutating inputs."""
+    """Apply v3 pitch shift, pickup-EQ/gain, nylon/mic augment, and SpecAugment."""
     if float(torch.rand(1).item()) < config.pitch_shift_prob:
         shift = int(torch.randint(1, config.max_pitch_shift_semitones + 1, (1,)).item())
         hcqt, bp, targets, onsets, offsets = shift_pitch_up_semitones_v3(
@@ -150,6 +189,7 @@ def augment_v3_sample(
         )
 
     hcqt, bp = _apply_pickup_eq_and_gain(hcqt, bp, config)
+    hcqt = _apply_nylon_and_mic_augment(hcqt, config)
     hcqt = _apply_spec_augment(hcqt, config)
     return hcqt, bp, targets, onsets, offsets
 

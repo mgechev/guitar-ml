@@ -51,15 +51,21 @@ class _ResidualConv2dBlock(nn.Module):
 class HcqtResNetFrontEnd(nn.Module):
     """2D ResNet encoding 6-harmonic CQT [B, T, H, F] into [B, T, d_model]."""
 
-    def __init__(self, hcqt_config: HcqtConfig, d_model: int, dropout: float) -> None:
+    def __init__(
+        self,
+        hcqt_config: HcqtConfig,
+        d_model: int,
+        dropout: float,
+        resnet_channels: tuple[int, int, int] = RESNET_CHANNELS,
+    ) -> None:
         super().__init__()
-        divisor = FREQ_POOL_FACTOR ** len(RESNET_CHANNELS)
+        divisor = FREQ_POOL_FACTOR ** len(resnet_channels)
         if hcqt_config.num_freq_bins % divisor != 0:
             raise ValueError(
                 f"HCQT num_freq_bins ({hcqt_config.num_freq_bins}) must divide by {divisor}."
             )
 
-        c1, c2, c3 = RESNET_CHANNELS
+        c1, c2, c3 = resnet_channels
         self._stem = nn.Sequential(
             nn.Conv2d(hcqt_config.num_harmonics, 32, kernel_size=3, padding=1, bias=False),
             nn.BatchNorm2d(32),

@@ -3,13 +3,29 @@
 Audio-to-guitar-tablature transcription built in progressive, composable stages:
 
 ```text
-Audio (WAV/FLAC)
-  ├─► v1 (25 Hz): AudioFrontEnd -> GuitarTransformerEncoder -> FrameTabHead / CrossAttentionTabDecoder
-  ├─► v2 (50 Hz): 6-Harmonic CQT ResNet + BasicPitch ONNX -> Macaron Conformer -> Onsets-and-Frames Tab Head
-  └─► v3 (50 Hz): Warm-Started HCQT ResNet-Conformer -> Onsets + Offsets + Factorized 49-Pitch->Fretboard Routing
+Audio (WAV/FLAC / Live CoreAudio)
+  ├─► v9 (50 Hz, 15.95M, 14.7ms MPS): HCQT + Causal ΔHCQT + 20ms Log-Mel + BasicPitch
+  │      -> 4x Harmonic-Axial Blocks (-12,-7,0,+7,+12,+19,+24 + Freq Attn + 4.82s Dilated Temporal)
+  │      -> 6-Layer RoPE Conformer (Dual-Mode 200ms Causal / Full) + ToneFiLM + Factorized Pitch-Routed Head
+  ├─► v8 (50 Hz, 12.97M): Log-HCQT + 20ms Log-Mel + BasicPitch -> 48-Semitone Freq-BiGRU -> RoPE Conformer
+  ├─► v6-C (50 Hz, 6.72M): Dual-Res HCQT ResNet + 20ms Log-Mel + BasicPitch -> Conformer
+  └─► Decoding: StatefulBeamFretboardTracker (44.8ms MPS for full v9+v8+v6-C 3-model ensemble!)
 ```
 
-## v3 & v2 Benchmark Results (50 Hz Models)
+## Latest Multi-Guitar Benchmarks (v9 / v8 / v6-C across 4 Held-Out Domains)
+
+Trained across **GuitarSet** (steel acoustic), **EGDB** (clean DI + amp + physical cabinet IR), **IDMT-SMT-Guitar**, **GAPS** (209 mic'd nylon classical tracks: 173 Standard-E + 36 Drop-D), **Guitar-TECHS** (312 multi-mic electric DI/amp/room tracks), and **SynthTab**.
+
+| Model | 2s MPS Latency | **4-Split Core Avg** (Frame Tab / MP) | **Note50 Avg** (Tab / Pitch) | **GAPS Nylon (8)** | **EGSet12 Elec (12)** | **EGDB DI (40)** | **GuitarSet (60)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`v9+v8+v6-C` Ensemble + Beam** | `44.8 ms` | **`0.7832 / 0.8331`** | **`0.8056 / 0.8689`** | `0.664 / 0.750` *(N: `0.726 / 0.818`)* | **`0.806 / 0.878`** *(N: `0.775 / 0.892`)* | `0.772 / 0.805` *(N: `0.833 / 0.869`)* | **`0.891 / 0.899`** *(N: `0.888 / 0.898`)* |
+| **`v9` 2D Harmonic-Axial + Beam** | `14.7 ms` | **`0.7721 / 0.8292`** | `0.7747 / 0.8436` | `0.652 / 0.750` | `0.800 / 0.873` | `0.756 / 0.801` | `0.882 / 0.892` |
+| **`v9` Solo (Causal 200ms)** | `14.7 ms` | `0.7652 / 0.8277` | `0.7493 / 0.8148` | `0.641 / 0.746` | `0.787 / 0.872` | `0.755 / 0.802` | `0.877 / 0.891` |
+| **`v8` Hybrid Semitone-Axial** | `~30 ms` | `0.7584 / 0.8076` | `0.7426 / 0.7995` | `0.627 / 0.699` | `0.777 / 0.852` | `0.754 / 0.791` | `0.875 / 0.889` |
+| **`v6-C` Dual-Res Semi-Sup** | `~19 ms` | `0.7477 / 0.8107` | — | `0.615 / 0.710` | `0.744 / 0.842` | `0.768 / 0.803` | `0.864 / 0.888` |
+| *`YourMT3+` (46M offline baseline)* | *`254 ms` enc* | *pitch only* | *pitch only* | *`— / 0.581` (N: `0.698`)* | *`— / 0.606` (N: `0.603`)* | — | — |
+
+## Earlier v3 & v2 Benchmark Results (50 Hz Models)
 
 | Model | EGDB Clean DI *(40 held-out raw DI)* | EGSet12 *(unseen Telecaster)* | GuitarSet Acoustic *(p05)* |
 | :--- | :---: | :---: | :---: |

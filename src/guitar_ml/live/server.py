@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import math
 import tempfile
+import threading
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -86,7 +87,7 @@ def create_app(project_root: Path) -> FastAPI:
     @app.get("/api/analyze/{track_id}")
     async def analyze_track(
         track_id: str,
-        decoder: str = Query(default="decoupled_v4"),
+        decoder: str = Query(default="v9_ensemble"),
         certainty: str = Query(default="high"),
     ) -> dict[str, Any]:
         audio_path = engine.get_track_audio_path(track_id)
@@ -100,7 +101,7 @@ def create_app(project_root: Path) -> FastAPI:
     @app.post("/api/upload")
     async def upload_and_analyze(
         file: UploadFile = File(...),
-        decoder: str = Query(default="decoupled_v4"),
+        decoder: str = Query(default="v9_ensemble"),
         certainty: str = Query(default="high"),
     ) -> dict[str, Any]:
         suffix = Path(file.filename or "recording.wav").suffix or ".wav"
@@ -124,7 +125,7 @@ def create_app(project_root: Path) -> FastAPI:
         device_raw = ws.query_params.get("device")
         device_id = int(device_raw) if device_raw and device_raw.isdigit() else None
         channel = int(ws.query_params.get("channel", "0"))
-        decoder = ws.query_params.get("decoder", "decoupled_v4")
+        decoder = ws.query_params.get("decoder", "v9_ensemble")
         certainty = ws.query_params.get("certainty", "high")
 
         dev_info = sd.query_devices(device_id, kind="input")
@@ -136,12 +137,14 @@ def create_app(project_root: Path) -> FastAPI:
         up, down = target_sr // gcd, native_sr // gcd
 
         ring = np.zeros(native_sr * 2, dtype=np.float32)
+        ring_lock = threading.Lock()
 
         def audio_callback(indata: np.ndarray, frames: int, _t: Any, _status: Any) -> None:
             ch = min(channel, indata.shape[1] - 1)
             chunk = indata[:, ch].astype(np.float32)
-            ring[:-frames] = ring[frames:]
-            ring[-frames:] = chunk
+            with ring_lock:
+                ring[:-frames] = ring[frames:]
+                ring[-frames:] = chunk
 
         prev_frets: np.ndarray | None = None
         hand_center: float | None = None
@@ -156,7 +159,8 @@ def create_app(project_root: Path) -> FastAPI:
                 callback=audio_callback,
             ):
                 while True:
-                    buf_native = ring.copy()
+                    with ring_lock:
+                        buf_native = ring.copy()
                     buf_25k6 = (
                         resample_poly(buf_native, up=up, down=down).astype(np.float32)
                         if native_sr != target_sr

@@ -124,6 +124,7 @@ def export_demo_clips(project_root: Path, out_dir: Path) -> None:
     candidates = [
         ("egdb_chords.wav", project_root / "data/egdb/audio_DI/120.wav", 0.0, 8.0),
         ("egdb_riff.wav", project_root / "data/egdb/audio_DI/150.wav", 0.0, 8.0),
+        ("gaps_nylon.wav", project_root / "data/gaps/audio_25k6/031_vpswc.wav", 1.0, 8.0),
     ]
     for name, src, start_s, dur_s in candidates:
         if not src.exists():
@@ -144,13 +145,13 @@ def main() -> None:
     out_dir = Path("/Users/mgechev/Projects/blog.mgechev.com/static/assets/guitar-ml")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    hcqt_cfg, v3_model = load_v3_model(project_root / "checkpoints/v3_factorized_conformer.pt")
+    hcqt_cfg, v3_model = load_v3_model(project_root / "checkpoints/v5_multiguitar_small.pt")
     wrapper = BrowserGuitarV4Model(hcqt_cfg, v3_model).eval()
 
     dummy_wav = torch.zeros((1, BROWSER_WINDOW_SAMPLES), dtype=torch.float32)
     dummy_bp = torch.zeros((1, BROWSER_FRAMES, BASIC_PITCH_FEATURE_DIM), dtype=torch.float32)
 
-    fp32_path = project_root / "checkpoints/guitar_v4_browser_fp32.onnx"
+    fp32_path = project_root / "checkpoints/guitar_v5_browser_fp32.onnx"
     int8_path = out_dir / "guitar_v4_int8.onnx"
 
     torch.onnx.export(
@@ -183,7 +184,10 @@ def main() -> None:
         wav = wav.mean(axis=1)
     wav_25k6 = librosa.resample(wav, orig_sr=sr, target_sr=hcqt_cfg.sample_rate)[:BROWSER_WINDOW_SAMPLES].astype(np.float32)
     bp_ext = BasicPitchExtractor(DEFAULT_BASIC_PITCH_ONNX)
-    bp_feat = bp_ext.extract_from_array(wav_25k6, hcqt_cfg.sample_rate, target_frames=BROWSER_FRAMES, target_fps=50.0)
+    wav_22k = librosa.resample(wav_25k6, orig_sr=hcqt_cfg.sample_rate, target_sr=22_050).astype(np.float32)
+    bp_raw = bp_ext.extract_from_array(wav_22k, duration_sec=2.0)
+    idx = np.linspace(0, len(bp_raw) - 1, BROWSER_FRAMES)
+    bp_feat = np.vstack([np.interp(idx, np.arange(len(bp_raw)), bp_raw[:, c]) for c in range(bp_raw.shape[1])]).T.astype(np.float32)
     ref_hcqt = compute_hcqt(wav_25k6, hcqt_cfg)[:BROWSER_FRAMES]
 
     with torch.no_grad():

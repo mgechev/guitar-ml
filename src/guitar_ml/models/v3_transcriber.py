@@ -24,7 +24,7 @@ from guitar_ml.data.basic_pitch import (
 from guitar_ml.data.hcqt import HcqtConfig
 from guitar_ml.models.conformer import ConformerConfig, GuitarConformerEncoder
 from guitar_ml.models.frontends import PrecomputedEmbeddingFrontEnd
-from guitar_ml.models.hcqt_transcriber import HcqtResNetFrontEnd
+from guitar_ml.models.hcqt_transcriber import HcqtResNetFrontEnd, RESNET_CHANNELS
 
 INITIAL_PITCH_GATE_ALPHA: float = 0.5
 INITIAL_SILENT_SUPPRESSION_BETA: float = 0.5
@@ -154,10 +154,14 @@ class FactorizedOnsetsOffsetsTranscriber(nn.Module):
         hcqt_config: HcqtConfig,
         conformer_config: ConformerConfig,
         aux_pitch_dim: int = BASIC_PITCH_FEATURE_DIM,
+        resnet_channels: tuple[int, int, int] = RESNET_CHANNELS,
     ) -> None:
         super().__init__()
         self._hcqt_net = HcqtResNetFrontEnd(
-            hcqt_config, conformer_config.d_model, conformer_config.dropout
+            hcqt_config,
+            conformer_config.d_model,
+            conformer_config.dropout,
+            resnet_channels=resnet_channels,
         )
         self._aux_net = (
             PrecomputedEmbeddingFrontEnd(
