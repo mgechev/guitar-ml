@@ -22,8 +22,16 @@ from guitar_ml.models.v7_streaming import (
 
 def _compute_inline_tone_summary(hcqt: Tensor, logmel: Tensor) -> Tensor:
     """Compute differentiable [B, T, 16] window-level spectral/harmonic tone summary for FiLM."""
-    # Global window average + causal prefix mix so tone adapts cleanly per recording/instrument
-    mel_bands = torch.stack([b.mean(dim=-1) for b in torch.tensor_split(logmel, 6, dim=-1)], dim=-1)  # [B, T, 6]
+    # Static band slices match torch.tensor_split(logmel, 6, dim=-1) identically and export cleanly to ONNX
+    n_mel = int(logmel.shape[-1])
+    base, rem = divmod(n_mel, 6)
+    bands: list[Tensor] = []
+    pos = 0
+    for i in range(6):
+        width = base + (1 if i < rem else 0)
+        bands.append(logmel[..., pos : pos + width].mean(dim=-1))
+        pos += width
+    mel_bands = torch.stack(bands, dim=-1)  # [B, T, 6]
     h_means = hcqt.mean(dim=-1)  # [B, T, 6] harmonic brightness profile (0.5x..5x)
     mel_std = logmel.std(dim=-1, keepdim=True)  # [B, T, 1]
     mel_max = logmel.max(dim=-1, keepdim=True).values  # [B, T, 1]
