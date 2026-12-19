@@ -148,28 +148,44 @@ def _train_epoch(
     causal_prob: float,
     use_bf16: bool,
     device: torch.device,
+    grad_accum: int = 1,
+    log_every: int = 100,
 ) -> float:
-    """Run one training epoch with dual-mode causal/full steps and per-string Drop-D masks."""
+    """Run one training epoch with dual-mode causal/full steps, grad-accum, and live progress."""
     model.train()
     tot_loss, nb = 0.0, 0
+    total_batches = len(loader)
+    t_ep = time.perf_counter()
     amp_dev = "mps" if device.type == "mps" else "cpu"
-    for batch in loader:
+    optimizer.zero_grad(set_to_none=True)
+    for step_idx, batch in enumerate(loader, start=1):
         hcqt, mel, bp, targets, onsets, offsets, pr, po, t_on, has_t, s_mask = (x.to(device) for x in batch)
         use_causal = bool(torch.rand(1).item() < causal_prob)
-        optimizer.zero_grad(set_to_none=True)
         with torch.autocast(amp_dev, dtype=torch.bfloat16, enabled=use_bf16):
             out = model(hcqt, bp, mel, causal_chunked=use_causal)
             loss = compute_v7_total_loss(
                 out, targets, onsets, offsets, pr, po, class_weights, onset_pos, offset_pos,
                 loss_cfg, t_on, has_t, string_mask=s_mask,
             )
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-        optimizer.step()
-        scheduler.step()
-        ema.update(model)
+        (loss / float(grad_accum)).backward()
         tot_loss += float(loss.item())
         nb += 1
+        if step_idx % grad_accum == 0 or step_idx == total_batches:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            optimizer.step()
+            scheduler.step()
+            optimizer.zero_grad(set_to_none=True)
+            ema.update(model)
+        if log_every > 0 and (step_idx % log_every == 0 or step_idx == total_batches):
+            elapsed = time.perf_counter() - t_ep
+            eta = elapsed * (total_batches - step_idx) / max(1, step_idx)
+            print(
+                f"    step {step_idx:4d}/{total_batches} | loss={tot_loss / nb:.4f} | "
+                f"{elapsed / step_idx:.2f}s/step | ETA {eta / 60.0:.1f}m",
+                flush=True,
+            )
+            if device.type == "mps":
+                torch.mps.empty_cache()
     return tot_loss / max(1, nb)
 
 
