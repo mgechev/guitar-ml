@@ -96,3 +96,7 @@ Trained across **GuitarSet** (steel acoustic), **EGDB** (clean DI + amp + physic
 .venv/bin/python scripts/transcribe_wav.py path/to/your_riff.wav \
   --mode hybrid --checkpoint checkpoints/baseline_hybrid.pt
 ```
+
+## License
+
+MIT License — see [LICENSE](LICENSE). Code and released model checkpoints are licensed under MIT; third-party training datasets retain their respective licenses.

@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "guitar-ml"
 version = "0.1.0"
 description = "Audio-to-guitar-tablature transcription with modular CNN/SpectroStream front-ends and Transformer architectures."
+license = { file = "LICENSE" }
 requires-python = ">=3.11"
 dependencies = [
     "torch",
